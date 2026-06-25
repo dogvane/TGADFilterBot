@@ -1,0 +1,117 @@
+@page "/"
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>仪表盘 - TGADFilterBot</PageTitle>
+
+<h3 class="mb-4">仪表盘</h3>
+
+@if (_stats == null)
+{
+    <p>加载中...</p>
+}
+else
+{
+    <div class="row mb-4">
+        <div class="col-md-3">
+            <div class="card text-white bg-primary">
+                <div class="card-body">
+                    <h5 class="card-title">今日删除</h5>
+                    <p class="card-text display-6">@_stats.TotalDeletedToday</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card text-white bg-success">
+                <div class="card-body">
+                    <h5 class="card-title">生效规则</h5>
+                    <p class="card-text display-6">@_stats.TotalRules</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card text-white bg-info">
+                <div class="card-body">
+                    <h5 class="card-title">监控群组</h5>
+                    <p class="card-text display-6">@_stats.ActiveGroups</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card text-white bg-warning">
+                <div class="card-body">
+                    <h5 class="card-title">待审核反馈</h5>
+                    <p class="card-text display-6">@_stats.PendingFeedbackCount</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-md-6">
+            <div class="card">
+                <div class="card-header">近 7 天趋势</div>
+                <div class="card-body">
+                    <table class="table table-sm">
+                        <thead>
+                            <tr>
+                                <th>日期</th>
+                                <th>删除次数</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var d in _stats.DailyStats)
+                            {
+                                <tr>
+                                    <td>@d.Date.ToString("MM-dd")</td>
+                                    <td>@d.TotalDeleted</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6">
+            <div class="card">
+                <div class="card-header">今日群组统计</div>
+                <div class="card-body">
+                    @if (_stats.GroupStats.Count == 0)
+                    {
+                        <p class="text-muted">今日暂无删除记录</p>
+                    }
+                    else
+                    {
+                        <table class="table table-sm">
+                            <thead>
+                                <tr>
+                                    <th>群组</th>
+                                    <th>删除次数</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var g in _stats.GroupStats)
+                                {
+                                    <tr>
+                                        <td>@g.GroupName</td>
+                                        <td>@g.TotalDeleted</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private DashboardStatsDto? _stats;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var statsService = ServiceProvider.GetRequiredService<StatisticsService>();
+        _stats = await statsService.GetDashboardStatsAsync();
+    }
+}

@@ -1,0 +1,200 @@
+@page "/review"
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceProvider ServiceProvider
+@inject NavigationManager Navigation
+
+<PageTitle>审核广告 - TGADFilterBot</PageTitle>
+
+@if (_error != null)
+{
+    <div class="alert alert-danger">@_error</div>
+}
+else if (_token == null)
+{
+    <div class="alert alert-warning">缺少 Token 参数，请通过 Bot 的 /dashboard 命令获取审核链接。</div>
+}
+else if (_loading)
+{
+    <p>加载中...</p>
+}
+else if (_adminInfo != null)
+{
+    <h3 class="mb-3">广告反馈审核</h3>
+    <p class="text-muted">管理员: @_adminInfo.DisplayName ｜ Token 有效期至: @_adminInfo.ExpiresAt.ToLocalTime().ToString("MM-dd HH:mm")</p>
+
+    @if (_pendingFeedbacks.Count == 0)
+    {
+        <div class="alert alert-success">✅ 暂无待审核的广告反馈。</div>
+    }
+    else
+    {
+        <p>共 <strong>@_pendingFeedbacks.Count</strong> 条待审核反馈</p>
+
+        @foreach (var fb in _pendingFeedbacks)
+        {
+            <div class="card mb-3">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span>反馈 #@fb.Id — 来自 @@@(fb.ReporterUsername ?? fb.ReporterUserId.ToString())</span>
+                    <span class="text-muted small">@fb.SubmittedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</span>
+                </div>
+                <div class="card-body">
+                    @if (fb.SourceGroupName != null)
+                    {
+                        <p class="mb-1"><strong>来源群组:</strong> @fb.SourceGroupName</p>
+                    }
+                    <div class="border rounded p-2 bg-light mb-3" style="white-space:pre-wrap;word-break:break-all;max-height:200px;overflow-y:auto">
+                        @fb.MessageText
+                    </div>
+
+                    @if (_approvingFeedbackId == fb.Id)
+                    {
+                        <form @onsubmit="() => Approve(fb.Id)">
+                            <div class="mb-2">
+                                <input class="form-control form-control-sm mb-1" placeholder="规则名称" @bind="_ruleName" required />
+                                <input class="form-control form-control-sm" placeholder="正则表达式" @bind="_rulePattern" required />
+                                <small class="text-muted">示例: (免费|优惠|折扣|下单)</small>
+                            </div>
+                            <div class="d-flex gap-2">
+                                <button type="submit" class="btn btn-success btn-sm" disabled="@(_busy)">
+                                    @(_busy ? "处理中..." : "✅ 审核通过并生成规则")
+                                </button>
+                                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="CancelApprove">取消</button>
+                            </div>
+                        </form>
+                        @if (_approveError != null)
+                        {
+                            <div class="text-danger mt-1 small">@_approveError</div>
+                        }
+                    }
+                    else
+                    {
+                        <div class="d-flex gap-2">
+                            <button class="btn btn-primary btn-sm" @onclick="() => ShowApproveForm(fb.Id)">✅ 审核通过</button>
+                            <button class="btn btn-outline-danger btn-sm" @onclick="() => Ignore(fb.Id)" disabled="@(_busy)">⛔ 忽略</button>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    }
+}
+
+@code {
+    private string? _token;
+    private string? _error;
+    private bool _loading = true;
+    private AdminToken? _adminInfo;
+    private List<FeedbackAd> _pendingFeedbacks = new();
+
+    private long _approvingFeedbackId;
+    private string _ruleName = "";
+    private string _rulePattern = "";
+    private string? _approveError;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var uri = new Uri(Navigation.Uri);
+        var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
+        _token = query["token"];
+
+        if (string.IsNullOrEmpty(_token))
+        {
+            _loading = false;
+            return;
+        }
+
+        try
+        {
+            var tokenRepo = ServiceProvider.GetRequiredService<IAdminTokenRepository>();
+            _adminInfo = await tokenRepo.GetByTokenAsync(_token);
+
+            if (_adminInfo == null)
+            {
+                _error = "❌ Token 无效或已过期，请通过 Bot 的 /dashboard 命令重新获取。";
+                _loading = false;
+                return;
+            }
+
+            var feedbackRepo = ServiceProvider.GetRequiredService<IFeedbackAdRepository>();
+            var all = await feedbackRepo.GetByStatusAsync(FeedbackAdStatus.Pending);
+            _pendingFeedbacks = all.ToList();
+        }
+        catch (Exception ex)
+        {
+            _error = $"加载失败: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void ShowApproveForm(long feedbackId)
+    {
+        _approvingFeedbackId = feedbackId;
+        _ruleName = "";
+        _rulePattern = "";
+        _approveError = null;
+    }
+
+    private void CancelApprove()
+    {
+        _approvingFeedbackId = 0;
+        _approveError = null;
+    }
+
+    private async Task Approve(long feedbackId)
+    {
+        if (string.IsNullOrWhiteSpace(_ruleName) || string.IsNullOrWhiteSpace(_rulePattern))
+            return;
+
+        _busy = true;
+        _approveError = null;
+
+        try
+        {
+            var feedbackService = ServiceProvider.GetRequiredService<FeedbackService>();
+            var rule = await feedbackService.ApproveAndCreateRuleAsync(
+                feedbackId,
+                _ruleName.Trim(),
+                _rulePattern.Trim(),
+                MatchAction.Delete,
+                _adminInfo?.AdminUserId ?? 0);
+
+            // 从列表中移除
+            _pendingFeedbacks.RemoveAll(f => f.Id == feedbackId);
+            _approvingFeedbackId = 0;
+            _ruleName = "";
+            _rulePattern = "";
+        }
+        catch (Exception ex)
+        {
+            _approveError = $"操作失败: {ex.Message}";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task Ignore(long feedbackId)
+    {
+        _busy = true;
+        try
+        {
+            var feedbackService = ServiceProvider.GetRequiredService<FeedbackService>();
+            await feedbackService.IgnoreFeedbackAsync(feedbackId, _adminInfo?.AdminUserId ?? 0);
+
+            _pendingFeedbacks.RemoveAll(f => f.Id == feedbackId);
+        }
+        catch (Exception ex)
+        {
+            _approveError = $"操作失败: {ex.Message}";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

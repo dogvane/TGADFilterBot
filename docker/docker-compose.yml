@@ -1,0 +1,19 @@
+services:
+  bot:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: tgadfilter-bot
+    restart: unless-stopped
+    ports:
+      - "5000:8080"
+    environment:
+      BOT_TOKEN: ${BOT_TOKEN:?error}
+      BotOptions__DropPendingUpdates: "true"
+      BotOptions__WebBaseUrl: "http://localhost:5000"
+      ConnectionStrings__DefaultConnection: "Data Source=/app/data/TGADFilterBot.db"
+    volumes:
+      - bot-data:/app/data
+
+volumes:
+  bot-data:

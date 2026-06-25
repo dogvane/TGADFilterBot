@@ -1,0 +1,93 @@
+@page "/rules"
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>规则管理 - TGADFilterBot</PageTitle>
+
+<h3 class="mb-4">正则规则管理</h3>
+
+@if (_rules == null)
+{
+    <p>加载中...</p>
+}
+else
+{
+    <div class="mb-3">
+        <button class="btn btn-outline-primary btn-sm" @onclick="Refresh">刷新</button>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-striped table-sm">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>名称</th>
+                    <th>正则表达式</th>
+                    <th>范围</th>
+                    <th>动作</th>
+                    <th>状态</th>
+                    <th>创建时间</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var rule in _rules)
+                {
+                    <tr>
+                        <td>@rule.Id</td>
+                        <td>@rule.Name</td>
+                        <td style="max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+                            <code>@rule.Pattern</code>
+                        </td>
+                        <td>
+                            @if (rule.Scope == RuleScope.Global)
+                            {
+                                <span class="badge bg-info">全局</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-secondary">群组 @rule.GroupId</span>
+                            }
+                        </td>
+                        <td>@rule.Action</td>
+                        <td>
+                            @if (rule.IsEnabled)
+                            {
+                                <span class="badge bg-success">启用</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-danger">禁用</span>
+                            }
+                        </td>
+                        <td class="text-nowrap">@rule.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    @if (_rules.Count() == 0)
+    {
+        <div class="alert alert-info">暂无规则，请通过 Telegram Bot 添加。</div>
+    }
+}
+
+@code {
+    private IEnumerable<RegexRule>? _rules;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task Refresh()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        var repo = ServiceProvider.GetRequiredService<IRegexRuleRepository>();
+        _rules = await repo.GetAllEnabledRulesAsync();
+    }
+}

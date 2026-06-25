@@ -1,0 +1,100 @@
+@page "/groups"
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>群组管理 - TGADFilterBot</PageTitle>
+
+<h3 class="mb-4">群组管理</h3>
+
+@if (_groups == null)
+{
+    <p>加载中...</p>
+}
+else
+{
+    <div class="mb-3">
+        <button class="btn btn-outline-primary btn-sm" @onclick="Refresh">刷新</button>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-striped table-sm">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>群组</th>
+                    <th>类型</th>
+                    <th>过滤状态</th>
+                    <th>自动禁言</th>
+                    <th>状态</th>
+                    <th>加入时间</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var g in _groups)
+                {
+                    <tr>
+                        <td>@g.GroupId</td>
+                        <td>@g.GroupName</td>
+                        <td>@g.GroupType</td>
+                        <td>
+                            @if (g.IsFilterEnabled)
+                            {
+                                <span class="badge bg-success">启用</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-danger">禁用</span>
+                            }
+                        </td>
+                        <td>
+                            @if (g.AutoMuteEnabled)
+                            {
+                                <span>是 (@g.DefaultMuteMinutes 分钟)</span>
+                            }
+                            else
+                            {
+                                <span>否</span>
+                            }
+                        </td>
+                        <td>
+                            @if (g.IsActive)
+                            {
+                                <span class="badge bg-success">活跃</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-secondary">已退出</span>
+                            }
+                        </td>
+                        <td class="text-nowrap">@g.JoinedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    @if (_groups.Count() == 0)
+    {
+        <div class="alert alert-info">暂无群组数据，请先将 Bot 加入群组。</div>
+    }
+}
+
+@code {
+    private IEnumerable<GroupSetting>? _groups;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task Refresh()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        var repo = ServiceProvider.GetRequiredService<IGroupSettingRepository>();
+        _groups = await repo.GetAllActiveAsync();
+    }
+}

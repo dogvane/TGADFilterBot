@@ -1,0 +1,81 @@
+@page "/adlogs"
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>过滤日志 - TGADFilterBot</PageTitle>
+
+<h3 class="mb-4">过滤日志</h3>
+
+@if (_logs == null)
+{
+    <p>加载中...</p>
+}
+else
+{
+    <div class="mb-3">
+        <button class="btn btn-outline-primary btn-sm" @onclick="Refresh">刷新</button>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-striped table-sm">
+            <thead>
+                <tr>
+                    <th>时间</th>
+                    <th>群组</th>
+                    <th>发送者</th>
+                    <th>消息内容</th>
+                    <th>匹配规则</th>
+                    <th>结果</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var log in _logs)
+                {
+                    <tr>
+                        <td class="text-nowrap">@log.OccurredAt.ToLocalTime().ToString("MM-dd HH:mm")</td>
+                        <td>@log.GroupName</td>
+                        <td>@(log.SenderUsername ?? log.SenderFullName ?? log.SenderId.ToString())</td>
+                        <td style="max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+                            @log.OriginalText
+                        </td>
+                        <td>@log.MatchedRuleName</td>
+                        <td>
+                            @switch (log.Result)
+                            {
+                                case FilterResult.Deleted:
+                                    <span class="badge bg-danger">已删除</span>
+                                    break;
+                                case FilterResult.DeletedAndMuted:
+                                    <span class="badge bg-warning text-dark">删除+禁言</span>
+                                    break;
+                                case FilterResult.Ignored:
+                                    <span class="badge bg-secondary">已忽略</span>
+                                    break;
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private IEnumerable<AdLog>? _logs;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task Refresh()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        var repo = ServiceProvider.GetRequiredService<IAdLogRepository>();
+        _logs = await repo.GetRecentAsync(100);
+    }
+}

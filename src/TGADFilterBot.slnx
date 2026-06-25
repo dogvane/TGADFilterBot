@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="TGADFilterBot.Core/TGADFilterBot.Core.csproj" />
+  <Project Path="TGADFilterBot.Infrastructure/TGADFilterBot.Infrastructure.csproj" />
+  <Project Path="TGADFilterBot.Tests/TGADFilterBot.Tests.csproj" />
+  <Project Path="TGADFilterBot.Worker/TGADFilterBot.Worker.csproj" />
+</Solution>

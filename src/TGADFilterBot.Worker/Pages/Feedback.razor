@@ -1,0 +1,86 @@
+@page "/feedback"
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceProvider ServiceProvider
+
+<PageTitle>广告反馈 - TGADFilterBot</PageTitle>
+
+<h3 class="mb-4">广告反馈审核</h3>
+
+@if (_feedbacks == null)
+{
+    <p>加载中...</p>
+}
+else
+{
+    <div class="mb-3">
+        <button class="btn btn-outline-primary btn-sm" @onclick="Refresh">刷新</button>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-striped table-sm">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>提交者</th>
+                    <th>来源群组</th>
+                    <th>消息内容</th>
+                    <th>状态</th>
+                    <th>提交时间</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var fb in _feedbacks)
+                {
+                    <tr>
+                        <td>@fb.Id</td>
+                        <td>@@@(fb.ReporterUsername ?? fb.ReporterUserId.ToString())</td>
+                        <td>@fb.SourceGroupName</td>
+                        <td style="max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+                            @fb.MessageText
+                        </td>
+                        <td>
+                            @switch (fb.Status)
+                            {
+                                case FeedbackAdStatus.Pending:
+                                    <span class="badge bg-warning text-dark">待审核</span>
+                                    break;
+                                case FeedbackAdStatus.Approved:
+                                    <span class="badge bg-success">已通过</span>
+                                    break;
+                                case FeedbackAdStatus.Ignored:
+                                    <span class="badge bg-secondary">已忽略</span>
+                                    break;
+                            }
+                        </td>
+                        <td class="text-nowrap">@fb.SubmittedAt.ToLocalTime().ToString("MM-dd HH:mm")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    @if (_feedbacks.Count() == 0)
+    {
+        <div class="alert alert-info">暂无广告反馈。</div>
+    }
+}
+
+@code {
+    private IEnumerable<FeedbackAd>? _feedbacks;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task Refresh()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        var repo = ServiceProvider.GetRequiredService<IFeedbackAdRepository>();
+        _feedbacks = await repo.GetRecentAsync(50);
+    }
+}
