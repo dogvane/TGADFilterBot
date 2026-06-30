@@ -15,11 +15,17 @@ public class FeedbackAd
     /// <summary>转发者用户名</summary>
     public string? ReporterUsername { get; set; }
 
-    /// <summary>转发来源群组 ID</summary>
+    /// <summary>转发来源群组 ID（转发元数据中的原始群，匿名转发时为 null）</summary>
     public long? SourceGroupId { get; set; }
 
     /// <summary>转发来源群组名称</summary>
     public string? SourceGroupName { get; set; }
+
+    /// <summary>反馈者作为管理员的全部监控群 ID（逗号分隔）。用于反推来源群，绕过匿名转发。</summary>
+    public string? ResolvedGroupIds { get; set; }
+
+    /// <summary>ResolvedGroupIds 对应的群名称（逗号分隔，顺序一致）。</summary>
+    public string? ResolvedGroupNames { get; set; }
 
     /// <summary>消息原文</summary>
     public string MessageText { get; set; } = string.Empty;

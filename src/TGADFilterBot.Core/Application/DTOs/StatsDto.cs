@@ -38,6 +38,9 @@ public class DashboardStatsDto
     /// <summary>今日（UTC）删除的广告数。</summary>
     public int TotalDeletedToday { get; set; }
 
+    /// <summary>今日（UTC）收到的群组消息总数（用于对比广告占比）。</summary>
+    public int TotalReceivedToday { get; set; }
+
     /// <summary>待审核的反馈数。</summary>
     public int PendingFeedbackCount { get; set; }
 

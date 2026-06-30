@@ -10,6 +10,7 @@ public class MessageProcessingService(
     RegexEngine regexEngine,
     IAdLogRepository adLogRepository,
     IGroupSettingRepository groupSettingRepository,
+    IMessageCounterRepository messageCounterRepository,
     ITelegramService telegramService,
     ILogger<MessageProcessingService> logger)
 {
@@ -20,6 +21,16 @@ public class MessageProcessingService(
         string messageText, int messageId,
         bool isSenderAdmin, bool isSenderBot)
     {
+        // 累计今日收到消息数（用于仪表盘对比广告占比）。计数失败不应影响主流程。
+        try
+        {
+            await messageCounterRepository.IncrementAsync(groupId, DateTime.UtcNow);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "消息计数失败 Group={GroupId}", groupId);
+        }
+
         var settings = await groupSettingRepository.GetByGroupIdAsync(groupId);
         if (settings == null || !settings.IsFilterEnabled) return null;
 

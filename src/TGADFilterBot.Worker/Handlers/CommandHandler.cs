@@ -182,12 +182,12 @@ public class CommandHandler
         }
 
         var feedbackService = scope.ServiceProvider.GetRequiredService<FeedbackService>();
-        // 命令在私聊中执行，chatId 不是群组 ID；创建全局规则（与 Web 审核路径一致）
-        var rule = await feedbackService.ApproveAndCreateRuleAsync(
+        // 命令在私聊中执行；若反馈反推出多个所属群则为各群分别建规则，否则建全局规则
+        var rules = await feedbackService.ApproveAndCreateRuleAsync(
             feedbackId, args[1], string.Join(' ', args.Skip(2)),
             MatchAction.Delete, adminUserId, groupId: null);
 
-        await bot.SendMessage(chatId, $"✅ 反馈 #{feedbackId} 已审核通过，规则 #{rule.Id} 已创建");
+        await bot.SendMessage(chatId, $"✅ 反馈 #{feedbackId} 已审核通过，已创建 {rules.Count} 条规则（首条 #{rules[0].Id}）");
     }
 
     private async Task HandleDashboard(IServiceScope scope, ITelegramBotClient bot, Message message)

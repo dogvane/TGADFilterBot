@@ -9,28 +9,55 @@ namespace TGADFilterBot.Core.Application.Services;
 public class FeedbackService(
     IFeedbackAdRepository feedbackRepository,
     IRegexRuleRepository ruleRepository,
+    IGroupAdminCacheService groupAdminCacheService,
     ILogger<FeedbackService> logger)
 {
-    /// <summary>接收用户转发来的广告消息，存入待审核池</summary>
+    /// <summary>接收用户转发来的广告消息，存入待审核池，并按反馈者身份反推所属群。</summary>
     public async Task<FeedbackAd> ReceiveFeedbackAsync(
         long reporterUserId, string? reporterUsername,
         string messageText, long? sourceGroupId, string? sourceGroupName,
         int? originalMessageId)
     {
+        // 通过反馈者身份反推其作为管理员的全部监控群（绕过匿名转发对来源的隐藏）
+        List<(long GroupId, string GroupName)> resolvedGroups = new();
+        try
+        {
+            var groups = await groupAdminCacheService.GetGroupsForUserAsync(reporterUserId);
+            resolvedGroups = groups.ToList();
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "反推反馈者 {UserId} 所属群失败", reporterUserId);
+        }
+
         var feedback = new FeedbackAd
         {
             ReporterUserId = reporterUserId, ReporterUsername = reporterUsername,
             SourceGroupId = sourceGroupId, SourceGroupName = sourceGroupName,
+            // 多群以逗号分隔存储（无任何命中时为空）
+            ResolvedGroupIds = resolvedGroups.Count > 0
+                ? string.Join(",", resolvedGroups.Select(g => g.GroupId))
+                : null,
+            ResolvedGroupNames = resolvedGroups.Count > 0
+                ? string.Join(",", resolvedGroups.Select(g => g.GroupName))
+                : null,
             MessageText = messageText, OriginalMessageId = originalMessageId,
             Status = FeedbackAdStatus.Pending, SubmittedAt = DateTime.UtcNow
         };
         var created = await feedbackRepository.AddAsync(feedback);
-        logger.LogInformation("收到广告反馈 #{Id} 来自 {UserId}", created.Id, reporterUserId);
+        logger.LogInformation("收到广告反馈 #{Id} 来自 {UserId}，归属 {Count} 个群: {Groups}",
+            created.Id, reporterUserId, resolvedGroups.Count,
+            resolvedGroups.Count > 0 ? string.Join(", ", resolvedGroups.Select(g => g.GroupName)) : "（无法识别来源）");
         return created;
     }
 
     /// <summary>审核通过，将反馈消息转为一条正则过滤规则</summary>
-    public async Task<RegexRule> ApproveAndCreateRuleAsync(
+    /// <summary>
+    /// 审核通过，将反馈消息转为正则规则。
+    /// 若反馈反推出多个所属群（ResolvedGroupIds），则为每个群各创建一条 Group 作用域规则；
+    /// 无所属群时则按调用方传入的 <paramref name="groupId"/> 创建（全局或指定群）。
+    /// </summary>
+    public async Task<List<RegexRule>> ApproveAndCreateRuleAsync(
         long feedbackId, string ruleName, string pattern,
         MatchAction action, long createdByUserId, long? groupId = null)
     {
@@ -40,24 +67,55 @@ public class FeedbackService(
         if (!RegexEngine.IsValidPattern(pattern))
             throw new ArgumentException($"无效的正则: {pattern}");
 
-        var rule = await ruleRepository.AddAsync(new RegexRule
+        // 确定要创建规则的目标群列表：优先用反推出的多群，否则用调用方传入的单群
+        var targetGroupIds = ParseIdList(feedback.ResolvedGroupIds);
+        if (targetGroupIds.Count == 0 && groupId.HasValue)
+            targetGroupIds.Add(groupId.Value);
+
+        var createdRules = new List<RegexRule>();
+        if (targetGroupIds.Count == 0)
         {
-            Name = ruleName, Pattern = pattern,
+            // 无任何目标群 → 全局规则
+            createdRules.Add(await CreateRuleAsync(ruleName, pattern, action, createdByUserId, feedbackId, null));
+        }
+        else
+        {
+            foreach (var gid in targetGroupIds)
+            {
+                createdRules.Add(await CreateRuleAsync(ruleName, pattern, action, createdByUserId, feedbackId, gid));
+            }
+        }
+
+        feedback.Status = FeedbackAdStatus.Approved;
+        feedback.ConvertedRuleId = createdRules.First().Id;
+        feedback.ProcessedAt = DateTime.UtcNow;
+        feedback.ProcessedByUserId = createdByUserId;
+        await feedbackRepository.UpdateAsync(feedback);
+
+        logger.LogInformation("反馈 #{FeedbackId} → {Count} 条规则 (群: {Groups})",
+            feedbackId, createdRules.Count,
+            targetGroupIds.Count > 0 ? string.Join(", ", targetGroupIds) : "全局");
+        return createdRules;
+    }
+
+    private async Task<RegexRule> CreateRuleAsync(
+        string name, string pattern, MatchAction action, long createdByUserId, long feedbackId, long? groupId)
+    {
+        return await ruleRepository.AddAsync(new RegexRule
+        {
+            Name = name, Pattern = pattern,
             Scope = groupId.HasValue ? RuleScope.Group : RuleScope.Global,
             GroupId = groupId, Action = action,
             CreatedByUserId = createdByUserId,
             Description = $"来源: 广告反馈 #{feedbackId}"
         });
-
-        feedback.Status = FeedbackAdStatus.Approved;
-        feedback.ConvertedRuleId = rule.Id;
-        feedback.ProcessedAt = DateTime.UtcNow;
-        feedback.ProcessedByUserId = createdByUserId;
-        await feedbackRepository.UpdateAsync(feedback);
-
-        logger.LogInformation("反馈 #{FeedbackId} → 规则 #{RuleId}", feedbackId, rule.Id);
-        return rule;
     }
+
+    private static List<long> ParseIdList(string? csv) =>
+        csv?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(s => long.TryParse(s, out var id) ? id : (long?)null)
+            .Where(id => id.HasValue).Select(id => id!.Value).ToList()
+            ?? new List<long>();
 
     /// <summary>忽略反馈</summary>
     public async Task IgnoreFeedbackAsync(long feedbackId, long processedByUserId, string? note = null)

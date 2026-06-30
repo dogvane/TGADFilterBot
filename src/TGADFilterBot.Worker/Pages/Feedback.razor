@@ -22,7 +22,8 @@ else
                 <tr>
                     <th>ID</th>
                     <th>提交者</th>
-                    <th>来源群组</th>
+                    <th>反推所属群</th>
+                    <th>转发来源</th>
                     <th>消息内容</th>
                     <th>状态</th>
                     <th>提交时间</th>
@@ -34,7 +35,21 @@ else
                     <tr>
                         <td>@fb.Id</td>
                         <td>@@@(fb.ReporterUsername ?? fb.ReporterUserId.ToString())</td>
-                        <td>@fb.SourceGroupName</td>
+                        <td>
+                            @if (!string.IsNullOrWhiteSpace(fb.ResolvedGroupNames))
+                            {
+                                @* 反推出的所属群（反馈者作为管理员的群），可能多个 *@
+                                @foreach (var name in fb.ResolvedGroupNames.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                                {
+                                    <span class="badge bg-primary me-1">@name</span>
+                                }
+                            }
+                            else
+                            {
+                                <span class="text-muted">无法识别</span>
+                            }
+                        </td>
+                        <td>@(fb.SourceGroupName ?? "-")</td>
                         <td style="max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
                             @fb.MessageText
                         </td>

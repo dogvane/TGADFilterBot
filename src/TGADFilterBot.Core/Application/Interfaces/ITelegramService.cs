@@ -18,4 +18,7 @@ public interface ITelegramService
 
     /// <summary>获取当前 Bot 的账户信息。</summary>
     Task<User> GetMeAsync();
+
+    /// <summary>获取指定群组的全部管理员的 UserId。</summary>
+    Task<IReadOnlyList<long>> GetChatAdministratorsAsync(long chatId);
 }

@@ -23,4 +23,11 @@ public class TelegramBotService(ITelegramBotClient botClient, ILogger<TelegramBo
 
     /// <inheritdoc/>
     public async Task<User> GetMeAsync() => await botClient.GetMe();
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<long>> GetChatAdministratorsAsync(long chatId)
+    {
+        var admins = await botClient.GetChatAdministrators(chatId);
+        return admins.Select(a => a.User.Id).ToList();
+    }
 }

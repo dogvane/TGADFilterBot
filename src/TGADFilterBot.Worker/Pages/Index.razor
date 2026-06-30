@@ -16,12 +16,26 @@ else
         <div class="col-md-3">
             <div class="card text-white bg-primary">
                 <div class="card-body">
-                    <h5 class="card-title">今日删除</h5>
-                    <p class="card-text display-6">@_stats.TotalDeletedToday</p>
+                    <h5 class="card-title">今日收到</h5>
+                    <p class="card-text display-6">@_stats.TotalReceivedToday</p>
                 </div>
             </div>
         </div>
         <div class="col-md-3">
+            <div class="card text-white bg-danger">
+                <div class="card-body">
+                    <h5 class="card-title">今日删除</h5>
+                    <p class="card-text display-6">@_stats.TotalDeletedToday</p>
+                    @if (_stats.TotalReceivedToday > 0)
+                    {
+                        <p class="card-text small">
+                            广告率 @(((_stats.TotalDeletedToday * 100.0 / _stats.TotalReceivedToday)).ToString("F1"))%
+                        </p>
+                    }
+                </div>
+            </div>
+        </div>
+        <div class="col-md-2">
             <div class="card text-white bg-success">
                 <div class="card-body">
                     <h5 class="card-title">生效规则</h5>
@@ -29,7 +43,7 @@ else
                 </div>
             </div>
         </div>
-        <div class="col-md-3">
+        <div class="col-md-2">
             <div class="card text-white bg-info">
                 <div class="card-body">
                     <h5 class="card-title">监控群组</h5>
@@ -37,7 +51,7 @@ else
                 </div>
             </div>
         </div>
-        <div class="col-md-3">
+        <div class="col-md-2">
             <div class="card text-white bg-warning">
                 <div class="card-body">
                     <h5 class="card-title">待审核反馈</h5>

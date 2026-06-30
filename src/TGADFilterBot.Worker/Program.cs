@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using System.Net;
 using Telegram.Bot;
 using TGADFilterBot.Core.Application.Interfaces;
 using TGADFilterBot.Core.Application.Services;
@@ -23,7 +24,25 @@ var connectionString = builder.Configuration.GetConnectionString("DefaultConnect
 builder.Services.Configure<BotOptions>(builder.Configuration.GetSection("BotOptions"));
 
 // ─── Telegram Bot ───
-builder.Services.AddSingleton<ITelegramBotClient>(new TelegramBotClient(botToken));
+// 若配置了 BotOptions:ProxyUrl，则让 HttpClient 走该代理（用于无法直连 api.telegram.org 的环境）。
+var logger = LoggerFactory.Create(b => b.AddConsole()).CreateLogger<Program>();
+var proxyUrl = builder.Configuration.GetSection("BotOptions")["ProxyUrl"];
+HttpClient? proxyHttpClient = null;
+if (!string.IsNullOrWhiteSpace(proxyUrl))
+{
+    proxyHttpClient = new HttpClient(new HttpClientHandler
+    {
+        Proxy = new WebProxy(proxyUrl) { BypassProxyOnLocal = false },
+        UseProxy = true
+    });
+    logger.LogInformation("Telegram Bot 已启用代理: {ProxyUrl}", proxyUrl);
+}
+else
+{
+    logger.LogInformation("Telegram Bot 未配置代理，将直连 api.telegram.org");
+}
+builder.Services.AddSingleton<ITelegramBotClient>(_ =>
+    new TelegramBotClient(botToken, proxyHttpClient));
 builder.Services.AddHostedService<BotWorker>();
 
 // ─── EF Core + SQLite ───
@@ -36,6 +55,7 @@ builder.Services.AddScoped<IAdLogRepository, AdLogRepository>();
 builder.Services.AddScoped<IGroupSettingRepository, GroupSettingRepository>();
 builder.Services.AddScoped<IFeedbackAdRepository, FeedbackAdRepository>();
 builder.Services.AddScoped<IAdminTokenRepository, AdminTokenRepository>();
+builder.Services.AddScoped<IMessageCounterRepository, MessageCounterRepository>();
 
 // ─── 服务 ───
 builder.Services.AddScoped<ITelegramService, TelegramBotService>();
@@ -43,6 +63,11 @@ builder.Services.AddScoped<RegexEngine>();
 builder.Services.AddScoped<MessageProcessingService>();
 builder.Services.AddScoped<FeedbackService>();
 builder.Services.AddScoped<StatisticsService>();
+
+// 群管理员缓存：后台定时刷新 + 查询时按需补查。接口与 HostedService 共享同一单例实例。
+builder.Services.AddSingleton<GroupAdminCacheService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<GroupAdminCacheService>());
+builder.Services.AddSingleton<IGroupAdminCacheService>(sp => sp.GetRequiredService<GroupAdminCacheService>());
 
 // ─── Blazor Server ───
 builder.Services.AddRazorPages();
@@ -60,11 +85,13 @@ app.UseRouting();
 app.MapBlazorHub();
 app.MapFallbackToPage("/_Host");
 
-// ─── 自动迁移 ───
+// ─── 自动建表 ───
+// 项目尚未生成 EF Core 迁移文件，改用 EnsureCreatedAsync 根据实体模型直接建库建表。
+// 注意：EnsureCreatedAsync 与 MigrateAsync 不可混用；后续如需 schema 变更管理，应改回迁移方式。
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    await db.Database.MigrateAsync();
+    await db.Database.EnsureCreatedAsync();
 }
 
 app.Run();

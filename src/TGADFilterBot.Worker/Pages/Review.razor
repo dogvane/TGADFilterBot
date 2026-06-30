@@ -38,9 +38,25 @@ else if (_adminInfo != null)
                     <span class="text-muted small">@fb.SubmittedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</span>
                 </div>
                 <div class="card-body">
-                    @if (fb.SourceGroupName != null)
+                    @if (!string.IsNullOrWhiteSpace(fb.ResolvedGroupNames))
                     {
-                        <p class="mb-1"><strong>来源群组:</strong> @fb.SourceGroupName</p>
+                        <p class="mb-1">
+                            <strong>反推所属群:</strong>
+                            @foreach (var name in fb.ResolvedGroupNames.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                            {
+                                <span class="badge bg-primary me-1">@name</span>
+                            }
+                            <small class="text-muted">（审核后将自动为这些群各创建一条规则）</small>
+                        </p>
+                    }
+                    else
+                    {
+                        <p class="mb-1"><span class="badge bg-secondary">无法识别所属群</span>
+                            <small class="text-muted">审核后将创建为全局规则</small></p>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(fb.SourceGroupName))
+                    {
+                        <p class="mb-1 text-muted small">转发来源: @fb.SourceGroupName</p>
                     }
                     <div class="border rounded p-2 bg-light mb-3" style="white-space:pre-wrap;word-break:break-all;max-height:200px;overflow-y:auto">
                         @fb.MessageText
@@ -155,7 +171,7 @@ else if (_adminInfo != null)
         try
         {
             var feedbackService = ServiceProvider.GetRequiredService<FeedbackService>();
-            var rule = await feedbackService.ApproveAndCreateRuleAsync(
+            var rules = await feedbackService.ApproveAndCreateRuleAsync(
                 feedbackId,
                 _ruleName.Trim(),
                 _rulePattern.Trim(),

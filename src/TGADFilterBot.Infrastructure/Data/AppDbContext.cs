@@ -11,6 +11,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<GroupSetting> GroupSettings => Set<GroupSetting>();
     public DbSet<FeedbackAd> FeedbackAds => Set<FeedbackAd>();
     public DbSet<AdminToken> AdminTokens => Set<AdminToken>();
+    public DbSet<MessageCounter> MessageCounters => Set<MessageCounter>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -64,6 +65,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasKey(x => x.Id);
             e.Property(x => x.ReporterUsername).HasMaxLength(100);
             e.Property(x => x.SourceGroupName).HasMaxLength(200);
+            e.Property(x => x.ResolvedGroupIds).HasMaxLength(500);
+            e.Property(x => x.ResolvedGroupNames).HasMaxLength(1000);
             e.Property(x => x.MessageText).HasMaxLength(4000).IsRequired();
             e.Property(x => x.Status).HasConversion<int>();
             e.Property(x => x.ProcessNote).HasMaxLength(500);
@@ -78,6 +81,15 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.Token).HasMaxLength(128).IsRequired();
             e.Property(x => x.DisplayName).HasMaxLength(200);
             e.HasIndex(x => x.Token).IsUnique();
+        });
+
+        // 消息计数器表（按 群组+日期 唯一）
+        builder.Entity<MessageCounter>(e =>
+        {
+            e.ToTable("MessageCounters");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Date);
+            e.HasIndex(x => new { x.GroupId, x.Date }).IsUnique();
         });
     }
 }

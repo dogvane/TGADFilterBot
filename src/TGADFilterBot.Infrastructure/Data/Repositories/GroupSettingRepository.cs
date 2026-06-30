@@ -20,4 +20,68 @@ public class GroupSettingRepository(AppDbContext db) : IGroupSettingRepository
 
     /// <summary>检查群组是否已存在</summary>
     public Task<bool> ExistsAsync(long groupId) => db.GroupSettings.AnyAsync(x => x.GroupId == groupId);
+
+    /// <summary>
+    /// 确保群组已记录：不存在则按默认设置新增；存在则仅刷新名称/类型，绝不覆盖管理员配置项。
+    /// 并发安全：命中 GroupId 唯一索引时 catch DbUpdateException 视为已存在并重读。
+    /// </summary>
+    public async Task<bool> EnsureGroupAsync(long groupId, string groupName, string groupType)
+    {
+        // GroupName 列为 Required + MaxLength(200)：合并 null 与截断超长标题
+        var safeName = Truncate(groupName, 200);
+
+        var existing = await db.GroupSettings.FirstOrDefaultAsync(x => x.GroupId == groupId);
+        if (existing != null)
+        {
+            // 仅刷新可能变化的展示字段；过滤开关/白名单等管理员配置保持不动
+            if (existing.GroupName != safeName || existing.GroupType != groupType)
+            {
+                existing.GroupName = safeName;
+                existing.GroupType = groupType;
+                await db.SaveChangesAsync();
+            }
+            return false;
+        }
+
+        db.GroupSettings.Add(new GroupSetting
+        {
+            GroupId = groupId,
+            GroupName = safeName,
+            GroupType = groupType,
+            // 实体默认值: IsFilterEnabled=true, IsActive=true, JoinedAt=UtcNow 等
+        });
+        try
+        {
+            await db.SaveChangesAsync();
+            return true;
+        }
+        catch (DbUpdateException)
+        {
+            // 并发插入命中 UNIQUE(GroupId)：重读后走更新路径
+            existing = await db.GroupSettings.FirstAsync(x => x.GroupId == groupId);
+            if (existing.GroupName != safeName || existing.GroupType != groupType)
+            {
+                existing.GroupName = safeName;
+                existing.GroupType = groupType;
+                await db.SaveChangesAsync();
+            }
+            return false;
+        }
+    }
+
+    /// <summary>将群组标记为已退出（IsActive=false）。不删行，保留审计与管理员配置。</summary>
+    public async Task SetInactiveAsync(long groupId)
+    {
+        var existing = await db.GroupSettings.FirstOrDefaultAsync(x => x.GroupId == groupId);
+        if (existing is { IsActive: true })
+        {
+            existing.IsActive = false;
+            await db.SaveChangesAsync();
+        }
+    }
+
+    private static string Truncate(string value, int maxLength) =>
+        string.IsNullOrEmpty(value)
+            ? "未知群组"
+            : (value.Length <= maxLength ? value : value[..maxLength]);
 }
