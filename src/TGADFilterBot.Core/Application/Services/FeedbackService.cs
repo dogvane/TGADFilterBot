@@ -10,6 +10,7 @@ public class FeedbackService(
     IFeedbackAdRepository feedbackRepository,
     IRegexRuleRepository ruleRepository,
     IGroupAdminCacheService groupAdminCacheService,
+    RetroactiveCleanupService retroactiveCleanupService,
     ILogger<FeedbackService> logger)
 {
     /// <summary>接收用户转发来的广告消息，存入待审核池，并按反馈者身份反推所属群。</summary>
@@ -59,7 +60,8 @@ public class FeedbackService(
     /// </summary>
     public async Task<List<RegexRule>> ApproveAndCreateRuleAsync(
         long feedbackId, string ruleName, string pattern,
-        MatchAction action, long createdByUserId, long? groupId = null)
+        MatchAction action, long createdByUserId, long? groupId = null,
+        long? singleGroupId = null)
     {
         var feedback = await feedbackRepository.GetByIdAsync(feedbackId)
             ?? throw new ArgumentException($"反馈 #{feedbackId} 不存在");
@@ -67,10 +69,20 @@ public class FeedbackService(
         if (!RegexEngine.IsValidPattern(pattern))
             throw new ArgumentException($"无效的正则: {pattern}");
 
-        // 确定要创建规则的目标群列表：优先用反推出的多群，否则用调用方传入的单群
-        var targetGroupIds = ParseIdList(feedback.ResolvedGroupIds);
-        if (targetGroupIds.Count == 0 && groupId.HasValue)
-            targetGroupIds.Add(groupId.Value);
+        // 确定要创建规则的目标群列表：
+        // - singleGroupId 有值（群级审核页调用）：只为该群建一条，绕过反推多群逻辑
+        // - 否则：优先用反推出的多群，无则用调用方传入的单群
+        List<long> targetGroupIds;
+        if (singleGroupId.HasValue)
+        {
+            targetGroupIds = [singleGroupId.Value];
+        }
+        else
+        {
+            targetGroupIds = ParseIdList(feedback.ResolvedGroupIds);
+            if (targetGroupIds.Count == 0 && groupId.HasValue)
+                targetGroupIds.Add(groupId.Value);
+        }
 
         var createdRules = new List<RegexRule>();
         if (targetGroupIds.Count == 0)
@@ -95,6 +107,21 @@ public class FeedbackService(
         logger.LogInformation("反馈 #{FeedbackId} → {Count} 条规则 (群: {Groups})",
             feedbackId, createdRules.Count,
             targetGroupIds.Count > 0 ? string.Join(", ", targetGroupIds) : "全局");
+
+        // 规则创建后回溯删除该群历史匹配消息（48h 内）。回溯失败不影响规则已创建的事实。
+        try
+        {
+            var totalDeleted = 0;
+            foreach (var rule in createdRules)
+                totalDeleted += await retroactiveCleanupService.RunAsync(rule);
+            if (totalDeleted > 0)
+                logger.LogInformation("反馈 #{FeedbackId} 回溯共删除 {Count} 条历史匹配消息", feedbackId, totalDeleted);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "反馈 #{FeedbackId} 回溯删除失败", feedbackId);
+        }
+
         return createdRules;
     }
 

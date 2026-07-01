@@ -24,4 +24,10 @@ public class AdminToken
 
     /// <summary>过期时间</summary>
     public DateTime ExpiresAt { get; set; }
+
+    /// <summary>群级 token 的作用域群 ID。null = 全局 token（/review，看所有群）；有值 = 仅该群（/group-review）。</summary>
+    public long? ScopeGroupId { get; set; }
+
+    /// <summary>作用域群名称（仅展示用）。</summary>
+    public string? ScopeGroupName { get; set; }
 }

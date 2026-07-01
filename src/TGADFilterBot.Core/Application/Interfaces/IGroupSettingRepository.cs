@@ -28,4 +28,11 @@ public interface IGroupSettingRepository
 
     /// <summary>将群组标记为已退出（IsActive=false）。不存在或已退出则无操作。</summary>
     Task SetInactiveAsync(long groupId);
+
+    /// <summary>
+    /// 群升级为超级群后迁移记录：把旧 GroupId 改写为新 GroupId。
+    /// 若新 GroupId 已存在记录（去重），则将旧记录置 IsActive=false 而非改写，并刷新新记录的名称/类型。
+    /// 返回迁移后的目标群设置（迁移后的新记录），不存在任何记录时返回 null。
+    /// </summary>
+    Task<GroupSetting?> MigrateGroupIdAsync(long oldGroupId, long newGroupId, string groupName, string groupType);
 }

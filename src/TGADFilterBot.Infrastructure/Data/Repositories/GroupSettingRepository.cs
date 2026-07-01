@@ -80,6 +80,58 @@ public class GroupSettingRepository(AppDbContext db) : IGroupSettingRepository
         }
     }
 
+    /// <summary>
+    /// 群升级为超级群后迁移记录：把旧 GroupId 改写为新 GroupId。
+    /// 若新 GroupId 已存在记录，则将旧记录失活去重（而非改写），并刷新新记录名称/类型。
+    /// </summary>
+    public async Task<GroupSetting?> MigrateGroupIdAsync(long oldGroupId, long newGroupId, string groupName, string groupType)
+    {
+        var safeName = Truncate(groupName, 200);
+        var oldExisting = await db.GroupSettings.FirstOrDefaultAsync(x => x.GroupId == oldGroupId);
+        var newExisting = await db.GroupSettings.FirstOrDefaultAsync(x => x.GroupId == newGroupId);
+
+        if (newExisting != null)
+        {
+            // 新 ID 已有记录：刷新其展示字段，旧记录失活去重
+            if (newExisting.GroupName != safeName || newExisting.GroupType != groupType)
+            {
+                newExisting.GroupName = safeName;
+                newExisting.GroupType = groupType;
+            }
+            if (!newExisting.IsActive)
+                newExisting.IsActive = true;
+
+            if (oldExisting is { IsActive: true })
+                oldExisting.IsActive = false;
+
+            await db.SaveChangesAsync();
+            return newExisting;
+        }
+
+        if (oldExisting != null)
+        {
+            // 新 ID 无记录：直接改写旧记录的 GroupId
+            oldExisting.GroupId = newGroupId;
+            if (oldExisting.GroupName != safeName || oldExisting.GroupType != groupType)
+            {
+                oldExisting.GroupName = safeName;
+                oldExisting.GroupType = groupType;
+            }
+            await db.SaveChangesAsync();
+            return oldExisting;
+        }
+
+        // 旧记录也不存在（罕见）：按默认设置新建一条新 ID 记录
+        db.GroupSettings.Add(new GroupSetting
+        {
+            GroupId = newGroupId,
+            GroupName = safeName,
+            GroupType = groupType,
+        });
+        await db.SaveChangesAsync();
+        return await db.GroupSettings.FirstAsync(x => x.GroupId == newGroupId);
+    }
+
     private static string Truncate(string value, int maxLength) =>
         string.IsNullOrEmpty(value)
             ? "未知群组"

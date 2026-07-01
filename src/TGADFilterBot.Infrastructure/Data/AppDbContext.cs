@@ -12,6 +12,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<FeedbackAd> FeedbackAds => Set<FeedbackAd>();
     public DbSet<AdminToken> AdminTokens => Set<AdminToken>();
     public DbSet<MessageCounter> MessageCounters => Set<MessageCounter>();
+    public DbSet<MessageLog> MessageLogs => Set<MessageLog>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -80,6 +81,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasKey(x => x.Id);
             e.Property(x => x.Token).HasMaxLength(128).IsRequired();
             e.Property(x => x.DisplayName).HasMaxLength(200);
+            e.Property(x => x.ScopeGroupName).HasMaxLength(200);
             e.HasIndex(x => x.Token).IsUnique();
         });
 
@@ -90,6 +92,18 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasKey(x => x.Id);
             e.Property(x => x.Date);
             e.HasIndex(x => new { x.GroupId, x.Date }).IsUnique();
+        });
+
+        // 群组消息日志表（留存历史消息，供规则创建后回溯删除）
+        builder.Entity<MessageLog>(e =>
+        {
+            e.ToTable("MessageLogs");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.OriginalText).HasMaxLength(4096).IsRequired();
+            e.Property(x => x.SenderUsername).HasMaxLength(100);
+            e.HasIndex(x => x.GroupId);
+            e.HasIndex(x => new { x.GroupId, x.MessageId });
+            e.HasIndex(x => x.ReceivedAt);
         });
     }
 }

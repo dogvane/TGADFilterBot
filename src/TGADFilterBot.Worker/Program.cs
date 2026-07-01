@@ -5,6 +5,7 @@ using TGADFilterBot.Core.Application.Interfaces;
 using TGADFilterBot.Core.Application.Services;
 using TGADFilterBot.Infrastructure.Data;
 using TGADFilterBot.Infrastructure.Data.Repositories;
+using TGADFilterBot.Infrastructure.Options;
 using TGADFilterBot.Infrastructure.Services;
 using TGADFilterBot.Worker;
 
@@ -22,6 +23,7 @@ var connectionString = builder.Configuration.GetConnectionString("DefaultConnect
     ?? "Data Source=TGADFilterBot.db";
 
 builder.Services.Configure<BotOptions>(builder.Configuration.GetSection("BotOptions"));
+builder.Services.Configure<MediaOptions>(builder.Configuration.GetSection("MediaOptions"));
 
 // ─── Telegram Bot ───
 // 若配置了 BotOptions:ProxyUrl，则让 HttpClient 走该代理（用于无法直连 api.telegram.org 的环境）。
@@ -56,12 +58,15 @@ builder.Services.AddScoped<IGroupSettingRepository, GroupSettingRepository>();
 builder.Services.AddScoped<IFeedbackAdRepository, FeedbackAdRepository>();
 builder.Services.AddScoped<IAdminTokenRepository, AdminTokenRepository>();
 builder.Services.AddScoped<IMessageCounterRepository, MessageCounterRepository>();
+builder.Services.AddScoped<IMessageLogRepository, MessageLogRepository>();
 
 // ─── 服务 ───
 builder.Services.AddScoped<ITelegramService, TelegramBotService>();
+builder.Services.AddScoped<MediaDownloadService>();
 builder.Services.AddScoped<RegexEngine>();
 builder.Services.AddScoped<MessageProcessingService>();
 builder.Services.AddScoped<FeedbackService>();
+builder.Services.AddScoped<RetroactiveCleanupService>();
 builder.Services.AddScoped<StatisticsService>();
 
 // 群管理员缓存：后台定时刷新 + 查询时按需补查。接口与 HostedService 共享同一单例实例。

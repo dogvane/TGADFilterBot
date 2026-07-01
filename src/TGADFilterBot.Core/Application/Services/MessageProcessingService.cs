@@ -11,6 +11,7 @@ public class MessageProcessingService(
     IAdLogRepository adLogRepository,
     IGroupSettingRepository groupSettingRepository,
     IMessageCounterRepository messageCounterRepository,
+    IMessageLogRepository messageLogRepository,
     ITelegramService telegramService,
     ILogger<MessageProcessingService> logger)
 {
@@ -21,6 +22,24 @@ public class MessageProcessingService(
         string messageText, int messageId,
         bool isSenderAdmin, bool isSenderBot)
     {
+        // 留存消息日志（供规则创建后回溯删除）。写在所有过滤判断之前，确保漏网广告也有记录可查。
+        try
+        {
+            await messageLogRepository.AddAsync(new MessageLog
+            {
+                GroupId = groupId,
+                MessageId = messageId,
+                OriginalText = messageText,
+                SenderId = senderId,
+                SenderUsername = senderUsername,
+                ReceivedAt = DateTime.UtcNow,
+            });
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "写入消息日志失败 Group={GroupId} MsgId={MessageId}", groupId, messageId);
+        }
+
         // 累计今日收到消息数（用于仪表盘对比广告占比）。计数失败不应影响主流程。
         try
         {

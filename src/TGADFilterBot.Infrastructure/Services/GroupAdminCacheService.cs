@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Telegram.Bot.Exceptions;
 using TGADFilterBot.Core.Application.Interfaces;
 
 namespace TGADFilterBot.Infrastructure.Services;
@@ -102,14 +103,32 @@ public class GroupAdminCacheService : BackgroundService, IGroupAdminCacheService
     }
 
     /// <summary>刷新单个群的管理员列表。可在后台循环或实时补查时调用。</summary>
-    private async Task RefreshGroupAsync(long groupId, string groupName, ITelegramService? telegramService = null)
+    /// <param name="isRetry">内部防死循环：已用迁移后的新 ID 重试过则不再递归。</param>
+    private async Task RefreshGroupAsync(long groupId, string groupName, ITelegramService? telegramService = null, bool isRetry = false)
     {
+        telegramService ??= CreateScopedTelegramService();
         try
         {
-            telegramService ??= CreateScopedTelegramService();
             var adminIds = (await telegramService.GetChatAdministratorsAsync(groupId)).ToList();
             _cache[groupId] = (adminIds, DateTime.UtcNow, groupName);
             _logger.LogDebug("已刷新群 [{Group}] 管理员列表，共 {Count} 人", groupName, adminIds.Count);
+        }
+        catch (ApiRequestException ex) when (!isRetry
+            && ex.ErrorCode == 400
+            && ex.Parameters?.MigrateToChatId is long newGroupId
+            && newGroupId != groupId)
+        {
+            // 该普通群已升级为超级群：迁移 DB 记录到新 ID，清旧缓存条目，用新 ID 重试一次
+            _logger.LogInformation(
+                "群 [{Group}] 已升级为超级群，迁移 GroupId {OldId} → {NewId}", groupName, groupId, newGroupId);
+
+            using var scope = _serviceProvider.CreateScope();
+            var groupRepo = scope.ServiceProvider.GetRequiredService<IGroupSettingRepository>();
+            var groupType = groupId.ToString().StartsWith("-100", StringComparison.Ordinal) ? "supergroup" : "group";
+            await groupRepo.MigrateGroupIdAsync(groupId, newGroupId, groupName, groupType);
+
+            _cache.TryRemove(groupId, out _);
+            await RefreshGroupAsync(newGroupId, groupName, telegramService, isRetry: true);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
